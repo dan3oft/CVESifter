@@ -1,0 +1,1 @@
+![CI](https://github.com/dan3oft/cvesifter/actions/workflows/ci.yml/badge.svg)
