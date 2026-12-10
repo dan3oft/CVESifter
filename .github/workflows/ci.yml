@@ -1,0 +1,34 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    lint-and-test:
+        runs-on: ubuntu-latest
+
+        steps:
+          - name: download the code
+            uses: actions/checkout@v7
+            with:
+                persist-credentials: false
+
+          - name: install uv
+            uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+
+          - name: install python and dependencies
+            run: uv sync --locked
+
+          - name: lint
+            run: uv run ruff check .
+
+          - name: check formatting
+            run: uv run ruff format --check .
+
+          - name: test all this bs
+            run: uv run pytest
