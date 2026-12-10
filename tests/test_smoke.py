@@ -1,6 +1,6 @@
 import cvesifter
 
 
-def you_are_black():
+def test_for_main():
 
     assert hasattr(cvesifter, "main")

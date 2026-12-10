@@ -1,0 +1,7 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6        # latest when this guide was written
+    hooks:
+      - id: ruff-check
+        args: [--fix]   # fix what it can automatically
+      - id: ruff-format
