@@ -4,10 +4,16 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 authors = [
-    { name = "DanSoft", email = "middlehigh777@gmail.com" }
+    { name = "DanSoft", email = "dan3oft@noreply.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "duckdb>=2.0.1",
+    "numpy>=2.5.5",
+    "nvdlib>=0.9.0",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+]
 
 [project.scripts]
 cvesifter = "cvesifter:main"
