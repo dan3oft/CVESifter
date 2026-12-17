@@ -51,6 +51,9 @@ class NVD:
         for item in items:
             cve = item["cve"]
 
+            # Reset for every CVE, so one without English text gets None
+            # instead of borrowing the previous CVE's description.
+            description = None
             for lang in cve["descriptions"]:
                 if lang["lang"] == "en":
                     description = lang["value"]
@@ -80,28 +83,24 @@ class NVD:
                 "cvssMetricV2",
             ]
             for key in cvss_keys:
-                metric_list = metrics.get(key)
-                if metric_list:
-                    vector = metric_list[0].get("cvssData", {}).get("vectorString")
-                    version = metric_list[0].get("cvssData", {}).get("version")
-                    base_score = metric_list[0].get("cvssData", {}).get("baseScore")
-                    base_severity = (
-                        metric_list[0].get("cvssData", {}).get("baseSeverity")
-                    )
-                    source = metric_list[0].get("source")
-                    type = metric_list[0].get("type")
-
-            row = {
-                "cve_id": cve["id"],
-                "source": source,
-                "type": type,
-                "version": version,
-                "vector": vector,
-                "base_score": base_score,
-                "severity": base_severity,
-            }
-
-            rows.append(row)
+                # One version can hold several scores (NVD's, the vendor's,
+                # CISA's), so loop over ALL of them, not just [0].
+                for metric in metrics.get(key, []):
+                    cvss_data = metric.get("cvssData", {})
+                    # Build and add the row INSIDE the loop: one row per score.
+                    # A CVE with no scores then gets no rows, which is correct.
+                    row = {
+                        "cve_id": cve["id"],
+                        "source": metric.get("source"),
+                        "type": metric.get("type"),
+                        "version": cvss_data.get("version"),
+                        "vector": cvss_data.get("vectorString"),
+                        "base_score": cvss_data.get("baseScore"),
+                        # v3/v4 keep severity inside cvssData, v2 one level up
+                        "severity": cvss_data.get("baseSeverity")
+                        or metric.get("baseSeverity"),
+                    }
+                    rows.append(row)
 
         cvss_df = pd.DataFrame(rows)
         return cvss_df
