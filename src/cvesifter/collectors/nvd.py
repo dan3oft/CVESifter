@@ -18,7 +18,9 @@ class NVD:
     def _download_file(self, url, filename):
         file_path = self.save_dir / filename
 
-        with requests.get(url, headers=self.headers, stream=True) as response:
+        with requests.get(
+            url, headers=self.headers, stream=True, timeout=60
+        ) as response:
             if response.status_code == 200:
                 with open(file_path, "wb") as file:
                     file.writelines(response.iter_content(chunk_size=8192))
@@ -51,8 +53,6 @@ class NVD:
         for item in items:
             cve = item["cve"]
 
-            # Reset for every CVE, so one without English text gets None
-            # instead of borrowing the previous CVE's description.
             description = None
             for lang in cve["descriptions"]:
                 if lang["lang"] == "en":
@@ -83,12 +83,8 @@ class NVD:
                 "cvssMetricV2",
             ]
             for key in cvss_keys:
-                # One version can hold several scores (NVD's, the vendor's,
-                # CISA's), so loop over ALL of them, not just [0].
                 for metric in metrics.get(key, []):
                     cvss_data = metric.get("cvssData", {})
-                    # Build and add the row INSIDE the loop: one row per score.
-                    # A CVE with no scores then gets no rows, which is correct.
                     row = {
                         "cve_id": cve["id"],
                         "source": metric.get("source"),
@@ -96,7 +92,6 @@ class NVD:
                         "version": cvss_data.get("version"),
                         "vector": cvss_data.get("vectorString"),
                         "base_score": cvss_data.get("baseScore"),
-                        # v3/v4 keep severity inside cvssData, v2 one level up
                         "severity": cvss_data.get("baseSeverity")
                         or metric.get("baseSeverity"),
                     }
