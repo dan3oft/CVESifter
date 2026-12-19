@@ -3,6 +3,7 @@ import json
 import time
 from pathlib import Path
 
+import duckdb
 import pandas as pd
 import requests
 
@@ -48,74 +49,152 @@ class NVD:
             data = json.load(f)
         return data["vulnerabilities"]
 
-    def cve_df(self, items):
-        rows = []
-        for item in items:
-            cve = item["cve"]
 
-            description = None
-            for lang in cve["descriptions"]:
-                if lang["lang"] == "en":
-                    description = lang["value"]
+def cve_df(items):
+    rows = []
+    for item in items:
+        cve = item["cve"]
 
-            row = {
-                "cve_id": cve["id"],
-                "source_identifier": cve["sourceIdentifier"],
-                "published": cve["published"],
-                "last_modified": cve["lastModified"],
-                "vuln_status": cve["vulnStatus"],
-                "description": description,
-            }
-            rows.append(row)
-        cve_df = pd.DataFrame(rows)
-        return cve_df
+        description = None
+        for lang in cve["descriptions"]:
+            if lang["lang"] == "en":
+                description = lang["value"]
 
-    def cvss_df(self, items):
-        rows = []
-        for item in items:
-            cve = item["cve"]
-            metrics = cve.get("metrics", {})
+        row = {
+            "cve_id": cve["id"],
+            "source_identifier": cve["sourceIdentifier"],
+            "published": cve["published"],
+            "last_modified": cve["lastModified"],
+            "vuln_status": cve["vulnStatus"],
+            "description": description,
+        }
+        rows.append(row)
+    cve_df = pd.DataFrame(rows)
+    return cve_df
 
-            cvss_keys = [
-                "cvssMetricV40",
-                "cvssMetricV31",
-                "cvssMetricV30",
-                "cvssMetricV2",
-            ]
-            for key in cvss_keys:
-                for metric in metrics.get(key, []):
-                    cvss_data = metric.get("cvssData", {})
+
+def cvss_df(items):
+    rows = []
+    for item in items:
+        cve = item["cve"]
+        metrics = cve.get("metrics", {})
+
+        cvss_keys = [
+            "cvssMetricV40",
+            "cvssMetricV31",
+            "cvssMetricV30",
+            "cvssMetricV2",
+        ]
+        for key in cvss_keys:
+            for metric in metrics.get(key, []):
+                cvss_data = metric.get("cvssData", {})
+                row = {
+                    "cve_id": cve["id"],
+                    "source": metric.get("source"),
+                    "type": metric.get("type"),
+                    "version": cvss_data.get("version"),
+                    "vector": cvss_data.get("vectorString"),
+                    "base_score": cvss_data.get("baseScore"),
+                    "severity": cvss_data.get("baseSeverity")
+                    or metric.get("baseSeverity"),
+                }
+                rows.append(row)
+
+    cvss_df = pd.DataFrame(rows)
+    return cvss_df
+
+
+def cwe_df(items):
+    rows = []
+    for item in items:
+        cve = item["cve"]
+
+        weaknesses = cve.get("weaknesses", [])
+        for weakness in weaknesses:
+            for desc in weakness["description"]:
+                row = {
+                    "cve_id": cve["id"],
+                    "source": weakness["source"],
+                    "type": weakness["type"],
+                    "cwe_id": desc["value"],
+                }
+                rows.append(row)
+
+    cwe_df = pd.DataFrame(rows)
+    return cwe_df
+
+
+def cpe_df(items):
+    rows = []
+    for item in items:
+        cve = item["cve"]
+
+        for config_no, config in enumerate(cve.get("configurations", [])):
+            for node_no, node in enumerate(config["nodes"]):
+                for match in node["cpeMatch"]:
+                    parts = match["criteria"].split(":")
                     row = {
                         "cve_id": cve["id"],
-                        "source": metric.get("source"),
-                        "type": metric.get("type"),
-                        "version": cvss_data.get("version"),
-                        "vector": cvss_data.get("vectorString"),
-                        "base_score": cvss_data.get("baseScore"),
-                        "severity": cvss_data.get("baseSeverity")
-                        or metric.get("baseSeverity"),
+                        "config_no": config_no,
+                        "node_no": node_no,
+                        "vulnerable": match["vulnerable"],
+                        "cpe": match["criteria"],
+                        "vendor": parts[3],
+                        "product": parts[4],
+                        "version_start_including": match.get("versionStartIncluding"),
+                        "version_start_excluding": match.get("versionStartExcluding"),
+                        "version_end_including": match.get("versionEndIncluding"),
+                        "version_end_excluding": match.get("versionEndExcluding"),
                     }
                     rows.append(row)
+    cpe_df = pd.DataFrame(rows)
+    return cpe_df
 
-        cvss_df = pd.DataFrame(rows)
-        return cvss_df
+
+def nvd_ref_df(items):
+    rows = []
+    for item in items:
+        cve = item["cve"]
+        references = cve.get("references", [])
+        for ref in references:
+            row = {
+                "cve_id": cve["id"],
+                "url": ref["url"],
+                "source": ref["source"],
+                "tags": ref.get("tags", []),
+            }
+
+            rows.append(row)
+
+    nvd_ref = pd.DataFrame(rows)
+    return nvd_ref
 
 
 def main():
+    con = duckdb.connect("data/cvesifter.duckdb")
     nvd = NVD("https://nvd.nist.gov/feeds/json/cve/2.0/", "data/raw/nvd")
-    items = nvd.read_feed("data/raw/nvd/nvdcve-2.0-2026.json.gz")
 
-    cve_data = nvd.cve_df(items)
-    print("CVE Dataframe")
-    print("-" * 50)
-    print(cve_data.head(5))
-    print("-" * 50)
+    parsers = {
+        "cve": cve_df,
+        "cvss_official": cvss_df,
+        "cwe_official": cwe_df,
+        "cpe_match": cpe_df,
+        "nvd_reference": nvd_ref_df,
+    }
 
-    print("CVSS Dataframe")
-    print("-" * 50)
-    cvss_data = nvd.cvss_df(items)
-    print(cvss_data.head(5))
-    print("-" * 50)
+    tables = {name: [] for name in parsers}
+
+    for year in range(2002, 2027):
+        print("Reading", year)
+        items = nvd.read_feed(f"data/raw/nvd/nvdcve-2.0-{year}.json.gz")
+        for name, parser in parsers.items():
+            tables[name].append(parser(items))
+
+    for name, parts in tables.items():
+        df = pd.concat(parts, ignore_index=True)
+        con.execute(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM df")
+        print("Saved", name, len(df), "rows.")
+    con.close()
 
 
 if __name__ == "__main__":
